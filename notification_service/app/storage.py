@@ -14,7 +14,8 @@ class MessageConflict(Exception):
 
 
 class NotificationStorage:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, on_publish=None):
+        self.on_publish = on_publish
         self.root = root
 
     def save(self, message_id: UUID, text: str, recipient: str | None) -> tuple[bool, str]:
@@ -56,8 +57,7 @@ class NotificationStorage:
             self._publish_file(path, "\n".join(lines) + "\n")
         return existing is None, path.name
 
-    @staticmethod
-    def _publish_file(path: Path, content: str) -> None:
+    def _publish_file(self, path: Path, content: str) -> None:
         temp_path = None
         try:
             with NamedTemporaryFile(
@@ -67,6 +67,8 @@ class NotificationStorage:
                 temp.write(content)
             try:
                 os.link(temp_path, path)
+                if self.on_publish:
+                    self.on_publish()
             except FileExistsError:
                 # Параллельный повтор уже опубликовал файл с теми же данными.
                 pass

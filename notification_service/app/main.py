@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel, Field
 
+from .monitor import install
 from .storage import MessageConflict, NotificationStorage
 
 
@@ -24,7 +25,8 @@ class NotificationResponse(BaseModel):
 
 def create_app(data_dir: Path) -> FastAPI:
     service = FastAPI(title="Iris Notification Service")
-    storage = NotificationStorage(data_dir)
+    install(service, "notification")
+    storage = NotificationStorage(data_dir, service.state.files_created.inc)
 
     @service.post(
         "/notifications",

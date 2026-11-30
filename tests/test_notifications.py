@@ -76,3 +76,17 @@ def test_concurrent_duplicates_create_one_file(client, tmp_path):
 
     assert sorted(statuses) == [200, 200, 200, 201]
     assert [p.name for p in (tmp_path / "messages").iterdir()] == [FILENAME]
+
+
+def test_metrics_and_request_id(tmp_path):
+    with TestClient(create_app(tmp_path), client=("127.0.0.1", 45000)) as local:
+        headers = {"X-Request-ID": "metrics-check-12"}
+        first = local.post("/notifications", json=PAYLOAD, headers=headers)
+        assert first.headers["X-Request-ID"] == headers["X-Request-ID"]
+        local.post("/notifications", json=PAYLOAD)
+        response = local.get("/metrics")
+        assert response.status_code == 200 and response.headers["X-Request-ID"]
+        assert 'notification_requests_total{outcome="duplicate"} 1.0' in response.text
+        assert 'notification_files_created_total 1.0' in response.text
+        assert 'api_http_request_duration_seconds_bucket{' in response.text
+        assert headers["X-Request-ID"] not in response.text and MESSAGE_ID not in response.text
