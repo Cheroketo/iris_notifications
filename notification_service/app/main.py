@@ -1,6 +1,7 @@
 """HTTP API уведомлений."""
 
 import os
+import sqlite3
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
@@ -28,6 +29,16 @@ def create_app(data_dir: Path) -> FastAPI:
     install(service, "notification")
     storage = NotificationStorage(data_dir, service.state.files_created.inc)
 
+    @service.get("/health")
+    def health():
+        return {"status": "ok"}
+
+    @service.get("/ready")
+    def ready():
+        if not storage.is_ready():
+            raise HTTPException(status_code=503, detail="storage_unavailable")
+        return {"status": "ready"}
+
     @service.post(
         "/notifications",
         response_model=NotificationResponse,
@@ -38,10 +49,14 @@ def create_app(data_dir: Path) -> FastAPI:
         },
     )
     def post_notification(request: NotificationRequest, response: Response):
+        if storage.unavailable:
+            raise HTTPException(status_code=503, detail="storage_unavailable")
         try:
             created, filename = storage.save(request.message_id, request.text, request.recipient)
         except MessageConflict as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except (OSError, sqlite3.Error) as exc:
+            raise HTTPException(status_code=503, detail="storage_unavailable") from exc
         response.status_code = 201 if created else 200
         return NotificationResponse(
             status="created" if created else "duplicate",

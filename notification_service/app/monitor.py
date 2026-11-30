@@ -72,7 +72,8 @@ def install(app, service):
                     409: ("user", "message_id conflict"),
                     422: ("user", "invalid request"),
                     502: ("integration", "notification call failed"),
-                    503: ("system", "dependency unavailable"),
+                    503: ("system", "storage_unavailable" if service == "notification"
+                          else "dependency unavailable"),
                 }.get(status, ("program", "internal failure") if status >= 500 else ("user", "request rejected"))
                 record.update(error_type=error_type, reason=reason)
             print(json.dumps(dict(level=level, **record), ensure_ascii=False), flush=True)

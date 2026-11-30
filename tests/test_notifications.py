@@ -1,3 +1,4 @@
+import json
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -90,3 +91,34 @@ def test_metrics_and_request_id(tmp_path):
         assert 'notification_files_created_total 1.0' in response.text
         assert 'api_http_request_duration_seconds_bucket{' in response.text
         assert headers["X-Request-ID"] not in response.text and MESSAGE_ID not in response.text
+
+
+def test_readiness_and_storage_failure(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("NOTIFICATION_STORAGE_MODE", raising=False)
+    with TestClient(create_app(tmp_path), client=("127.0.0.1", 45000)) as local:
+        assert local.get("/health").status_code == 200
+        assert local.get("/ready").status_code == 200
+        assert not list(tmp_path.iterdir())
+        assert local.post("/notifications", json=PAYLOAD).status_code == 201
+        index = tmp_path / "processed_ids.sqlite3"
+        database_before = index.read_bytes()
+        assert local.get("/ready").status_code == 200
+        path = tmp_path / "messages" / FILENAME
+        monkeypatch.setenv("NOTIFICATION_STORAGE_MODE", "unavailable")
+        assert local.get("/health").status_code == 200
+        ready = local.get("/ready")
+        assert ready.status_code == 503 and ready.json() == {"detail": "storage_unavailable"}
+        result = local.post("/notifications", json={
+            **PAYLOAD, "message_id": "ba271303-6c9e-44e1-9c9b-0727b8d9acbc",
+        }, headers={"X-Request-ID": "lab13-failure"})
+        assert result.status_code == 503 and result.json() == {"detail": "storage_unavailable"}
+        assert result.headers["X-Request-ID"] == "lab13-failure"
+        assert list(path.parent.iterdir()) == [path]
+        assert index.read_bytes() == database_before
+        metrics = local.get("/metrics").text
+        assert 'notification_requests_total{outcome="error"} 1.0' in metrics
+        assert 'notification_files_created_total 1.0' in metrics
+        assert 'route="/notifications",service="notification",status_class="5xx"} 1.0' in metrics
+        logs = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+        error, = [log for log in logs if log["request_id"] == "lab13-failure"]
+        assert error["level"] == "ERROR" and error["error_type"] == "system"
