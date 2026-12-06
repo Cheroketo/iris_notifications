@@ -10,4 +10,4 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     NOTIFICATIONS_DATA_DIR=/app/var
 
 EXPOSE 8001
-CMD ["python", "-m", "uvicorn", "notification_service.app.main:app", "--host", "0.0.0.0", "--port", "8001"]
+CMD exec python -m uvicorn notification_service.app.main:app --host 0.0.0.0 --port 8001 --log-level "$(printf '%s' "${LOG_LEVEL:-INFO}" | tr '[:upper:]' '[:lower:]')"
